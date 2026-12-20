@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机器翻译质量评估平台 · chrF</title>
+<style>
+  :root { --bg:#f5f7fa; --card:#fff; --text:#1f2937; --muted:#6b7280; --primary:#2563eb; --border:#d1d5db; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111827; --card:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --primary:#3b82f6; --border:#374151; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:960px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.5rem; margin-bottom:4px; }
+  .sub { color:var(--muted); margin-top:0; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-top:16px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:700px) { .grid { grid-template-columns:1fr; } }
+  textarea { width:100%; height:180px; padding:10px; border:1px solid var(--border); border-radius:8px;
+             background:transparent; color:var(--text); font-size:.95rem; resize:vertical; }
+  label { font-weight:600; display:block; margin-bottom:6px; }
+  .opts { display:flex; flex-wrap:wrap; gap:16px; align-items:center; margin-top:12px; }
+  .opts label { font-weight:400; display:inline; }
+  button { background:var(--primary); color:#fff; border:0; border-radius:8px; padding:10px 22px; font-size:1rem; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .score { font-size:2.4rem; font-weight:700; color:var(--primary); }
+  table { width:100%; border-collapse:collapse; margin-top:12px; font-size:.9rem; }
+  th, td { text-align:left; padding:8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  .err { color:#dc2626; margin-top:12px; }
+  .wrap { overflow-x:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>机器翻译质量自动化评估平台</h1>
+  <p class="sub">评估指标：chrF（字符 n-gram F-score）。每行一句，译文与参考译文需逐行对应。</p>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label for="hyp">机器译文</label>
+        <textarea id="hyp" placeholder="每行一句机器译文"></textarea>
+      </div>
+      <div>
+        <label for="ref">参考译文</label>
+        <textarea id="ref" placeholder="每行一句参考译文"></textarea>
+      </div>
+    </div>
+    <div class="opts">
+      <span><input type="checkbox" id="plus"> <label for="plus">使用 chrF++（加入词 n-gram）</label></span>
+      <span><input type="checkbox" id="lower"> <label for="lower">忽略大小写</label></span>
+      <button id="go">开始评估</button>
+    </div>
+    <div id="err" class="err"></div>
+  </div>
+
+  <div class="card" id="result" hidden>
+    <div>整体 <span id="mname">chrF</span> 分数（0–100，越高越好）</div>
+    <div class="score" id="total">–</div>
+    <div class="wrap">
+      <table>
+        <thead><tr><th>#</th><th>机器译文</th><th>参考译文</th><th>得分</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+$("go").addEventListener("click", async () => {
+  $("err").textContent = "";
+  $("go").disabled = true;
+  try {
+    const resp = await fetch("/api/evaluate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hypotheses: $("hyp").value,
+        references: $("ref").value,
+        use_word_ngram: $("plus").checked,
+        lowercase: $("lower").checked
+      })
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || "请求失败");
+
+    $("mname").textContent = data.metric;
+    $("total").textContent = data.corpus_score.toFixed(2);
+    const tbody = $("rows");
+    tbody.textContent = "";
+    data.details.forEach(d => {
+      const tr = document.createElement("tr");
+      [d.index, d.hypothesis, d.reference, d.score.toFixed(2)].forEach(v => {
+        const td = document.createElement("td");
+        td.textContent = v;          // textContent 防止 XSS
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    $("result").hidden = false;
+  } catch (e) {
+    $("err").textContent = e.message;
+  } finally {
+    $("go").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
